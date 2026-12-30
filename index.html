@@ -6,72 +6,154 @@
 <title>Bientôt minuit...</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b1026; color: #fff; font-family: Georgia, serif; overflow: hidden; }
-  #compte { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+  #etoiles { position: absolute; inset: 0; z-index: 0; }
+  #compte { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
   #compte h1 { font-size: 1.4rem; font-weight: normal; opacity: 0.8; }
   #temps { font-size: 3rem; margin: 10px 0; letter-spacing: 2px; }
+  #sonbtn { margin-top: 18px; padding: 12px 22px; font-size: 1rem; font-family: inherit; color: #0b1026; background: #f5d76e; border: none; border-radius: 999px; cursor: pointer; }
+  #sonbtn.actif { background: transparent; color: #f5d76e; border: 1px solid #f5d76e; cursor: default; }
   #message { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
   #carte { background: rgba(11,16,38,0.82); border: 1px solid #f5d76e; border-radius: 16px; padding: 24px; max-width: 560px; max-height: 90%; overflow-y: auto; line-height: 1.6; text-align: left; }
-  #carte h2 { color: #f5d76e; margin-top: 0; }
-  #feux { position: absolute; inset: 0; z-index: 1; }
+  #carte h2 { color: #f5d76e; margin-top: 0; min-height: 1.2em; }
+  #texte { white-space: pre-wrap; margin: 0; }
 </style>
 </head>
 <body>
+
+<canvas id="etoiles"></canvas>
 
 <div id="compte">
   <h1>Il reste avant la nouvelle année...</h1>
   <div id="temps">--</div>
   <p>Reviens à minuit.</p>
+  <button id="sonbtn">Appuie pour activer le son</button>
 </div>
-
-<canvas id="feux"></canvas>
 
 <div id="message">
   <div id="carte">
-    <h2>Anne-Christie,</h2>
-    <p>ça fait cinq ans que notre amitié existe. On s'est un peu éloignés ces derniers temps, et ce n'est plus comme avant. Mais je tenais à te dire que tu comptes toujours pour moi. Tu restes l'une des plus belles rencontres de toutes ces années, et tu le resteras toujours. Merci pour tout ce que tu m'as apporté quand on était si proches.</p>
-    <p>Je n'ai pas oublié nos promesses, peut-être pas toutes, mais beaucoup. Jouer au basket ensemble un jour, se retrouver pour une promenade, tout ça, je m'en souviens. L'occasion n'est juste pas encore venue. J'aimerais que notre amitié continue, même si on ne se parle pas tous les jours, même si ça ne se passe pas toujours comme on le voudrait. Le plus important, c'est qu'elle reste présente car memme si j'ai du mal a le montre mais tu compte beaucoup pour moi.</p>
-    <p>Bonne année, Anonou. 🎆</p>
+    <h2 id="titre"></h2>
+    <p id="texte"></p>
   </div>
 </div>
 
 <script>
+  // ====== DATE DU DECLENCHEMENT ======
   // Minuit du 31 décembre 2026 au 1er janvier 2027, heure de l'appareil.
-  // Pour changer la date, modifie cette ligne (mois: 0 = janvier, 11 = décembre).
+  // Pour tester : change cette ligne (mois: 0 = janvier, 11 = décembre).
   var cible = new Date(2027, 0, 1, 0, 0, 0).getTime();
+
+  // ====== MESSAGE ======
+  var titreMsg = "Anne Christie,";
+  var texteMsg =
+    "ça fait cinq ans que notre amitié existe. On s'est un peu éloignés ces derniers temps, et ce n'est plus comme avant. Mais je tenais à te dire que tu comptes toujours pour moi. Tu restes l'une des plus belles rencontres de toutes ces années, et tu le resteras toujours. Merci pour tout ce que tu m'as apporté quand on était si proches.\n\n" +
+    "Je n'ai pas oublié nos promesses, peut-être pas toutes, mais beaucoup. Jouer au basket ensemble un jour, se retrouver pour une promenade, tout ça, je m'en souviens. L'occasion n'est juste pas encore venue. J'aimerais que notre amitié continue, même si on ne se parle pas tous les jours, même si ça ne se passe pas toujours comme on le voudrait. Le plus important, c'est qu'elle reste présente.\n\n" +
+    "Bonne année, Anonou. ✨";
 
   var elTemps = document.getElementById('temps');
   var elCompte = document.getElementById('compte');
   var elMessage = document.getElementById('message');
-  var canvas = document.getElementById('feux');
+  var elTitre = document.getElementById('titre');
+  var elTexte = document.getElementById('texte');
+  var btnSon = document.getElementById('sonbtn');
+  var canvas = document.getElementById('etoiles');
   var ctx = canvas.getContext('2d');
-  var particules = [];
   var enCours = false;
 
+  // ====== ETOILES QUI SCINTILLENT ======
+  var etoiles = [];
   function taille() { canvas.width = innerWidth; canvas.height = innerHeight; }
   addEventListener('resize', taille); taille();
-
-  function deux(n) { return n < 10 ? '0' + n : '' + n; }
-
-  function explosion(x, y) {
-    var couleur = 'hsl(' + Math.floor(Math.random() * 360) + ',100%,60%)';
-    for (var i = 0; i < 60; i++) {
-      var a = Math.random() * Math.PI * 2;
-      var v = Math.random() * 4 + 1;
-      particules.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vie: 60, c: couleur });
+  for (var i = 0; i < 140; i++) {
+    etoiles.push({
+      x: Math.random(), y: Math.random(),
+      r: Math.random() * 1.6 + 0.4,
+      v: Math.random() * 0.03 + 0.01,
+      p: Math.random() * Math.PI * 2
+    });
+  }
+  function dessinerEtoiles() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (var i = 0; i < etoiles.length; i++) {
+      var e = etoiles[i];
+      e.p += e.v;
+      ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(e.p));
+      ctx.fillStyle = '#fff6c9';
+      ctx.beginPath();
+      ctx.arc(e.x * canvas.width, e.y * canvas.height, e.r, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(dessinerEtoiles);
+  }
+  dessinerEtoiles();
+
+  // ====== MUSIQUE : CANON EN RE (joué dans la page) ======
+  var audio = null, sonActif = false, musiqueLancee = false, prochaine = 0, indexNote = 0;
+
+  // Basse du Canon : D A B F# G D G A. Fréquences en Hz.
+  var basse = [146.83, 110.00, 123.47, 185.00, 98.00, 146.83, 98.00, 110.00];
+  // Mélodie du Canon (haute), deux notes par temps de basse.
+  var melo = [739.99, 659.25, 587.33, 554.37, 493.88, 440.00, 493.88, 554.37,
+              587.33, 554.37, 493.88, 440.00, 392.00, 369.99, 392.00, 329.63];
+
+  function jouerNote(freq, t, duree, volume, type) {
+    var o = audio.createOscillator();
+    var g = audio.createGain();
+    o.type = type || 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(volume, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    o.connect(g); g.connect(audio.destination);
+    o.start(t); o.stop(t + duree + 0.05);
   }
 
-  function dessiner() {
-    ctx.fillStyle = 'rgba(11,16,38,0.2)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (var i = particules.length - 1; i >= 0; i--) {
-      var p = particules[i];
-      p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.vie--;
-      ctx.fillStyle = p.c;
-      ctx.fillRect(p.x, p.y, 3, 3);
-      if (p.vie <= 0) particules.splice(i, 1);
+  function planifier() {
+    if (!sonActif) return;
+    var temps = 0.9; // durée d'un temps en secondes (plus grand = plus lent)
+    while (prochaine < audio.currentTime + 1.5) {
+      var i = indexNote % 8;
+      jouerNote(basse[i], prochaine, temps * 1.8, 0.12, 'triangle');
+      var m1 = melo[(indexNote * 2) % melo.length];
+      var m2 = melo[(indexNote * 2 + 1) % melo.length];
+      jouerNote(m1, prochaine, temps * 0.9, 0.06, 'sine');
+      jouerNote(m2, prochaine + temps / 2, temps * 0.9, 0.06, 'sine');
+      prochaine += temps;
+      indexNote++;
     }
-    requestAnimationFrame(dessiner);
+    setTimeout(planifier, 300);
+  }
+
+  function lancerMusique() {
+    if (!audio || musiqueLancee) return;
+    musiqueLancee = true;
+    prochaine = audio.currentTime + 0.1;
+    planifier();
+  }
+
+  btnSon.addEventListener('click', function () {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    sonActif = true;
+    btnSon.textContent = 'Son activé ✓';
+    btnSon.className = 'actif';
+    if (enCours) lancerMusique();
+  });
+
+  // ====== TEXTE QUI S'ECRIT TOUT SEUL ======
+  function ecrire(el, texte, vitesse, fini) {
+    var i = 0;
+    (function pas() {
+      el.textContent = texte.slice(0, i);
+      i++;
+      if (i <= texte.length) {
+        var c = texte.charAt(i - 1);
+        var d = vitesse;
+        if (c === '.' || c === '!' || c === '?') d = vitesse * 9;
+        else if (c === ',') d = vitesse * 4;
+        setTimeout(pas, d);
+      } else if (fini) { fini(); }
+    })();
   }
 
   function minuit() {
@@ -79,12 +161,14 @@
     enCours = true;
     elCompte.style.display = 'none';
     elMessage.style.display = 'flex';
-    dessiner();
-    setInterval(function () {
-      explosion(Math.random() * canvas.width, Math.random() * canvas.height * 0.6);
-    }, 500);
+    if (sonActif) lancerMusique();
+    ecrire(elTitre, titreMsg, 90, function () {
+      setTimeout(function () { ecrire(elTexte, texteMsg, 45); }, 600);
+    });
   }
 
+  // ====== DECOMPTE ======
+  function deux(n) { return n < 10 ? '0' + n : '' + n; }
   function tic() {
     var reste = cible - Date.now();
     if (reste <= 0) { minuit(); return; }
@@ -95,7 +179,6 @@
     var sec = s % 60;
     elTemps.textContent = (j > 0 ? j + ' j ' : '') + deux(h) + ' : ' + deux(m) + ' : ' + deux(sec);
   }
-
   tic();
   setInterval(tic, 1000);
 </script>
