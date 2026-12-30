@@ -7,6 +7,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #0b1026; color: #fff; font-family: Georgia, serif; overflow: hidden; }
   #etoiles { position: absolute; inset: 0; z-index: 0; }
+  #feux { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
   .ecran { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; box-sizing: border-box; }
   #accueil { display: flex; }
   #accueil h1 { font-size: 2.6rem; margin: 0; color: #f5d76e; text-shadow: 0 0 18px rgba(245,215,110,0.6); animation: apparait 2.2s ease-out both, flotte 4s ease-in-out 2.2s infinite; }
@@ -27,6 +28,7 @@
 <body>
 
 <canvas id="etoiles"></canvas>
+<canvas id="feux"></canvas>
 
 <div id="accueil" class="ecran">
   <h1>Bonne année</h1>
@@ -70,6 +72,8 @@
   var btnEntrer = document.getElementById('entrer');
   var canvas = document.getElementById('etoiles');
   var ctx = canvas.getContext('2d');
+  var canvasFeux = document.getElementById('feux');
+  var ctxFeux = canvasFeux.getContext('2d');
   var entre = false, messageLance = false, ticTimer = null;
 
   function montrer(el) {
@@ -81,7 +85,10 @@
 
   // ====== ETOILES QUI SCINTILLENT ======
   var etoiles = [];
-  function taille() { canvas.width = innerWidth; canvas.height = innerHeight; }
+  function taille() {
+    canvas.width = innerWidth; canvas.height = innerHeight;
+    canvasFeux.width = innerWidth; canvasFeux.height = innerHeight;
+  }
   addEventListener('resize', taille); taille();
   for (var i = 0; i < 140; i++) {
     etoiles.push({
@@ -107,16 +114,12 @@
   }
   dessinerEtoiles();
 
-  // ====== MUSIQUE : CANON EN RE (joué dans la page) ======
-  var audio = null, musiqueLancee = false, prochaine = 0, indexNote = 0;
+  // ====== AUDIO ======
+  var audio = null, maitre = null;
+  var phase = 'attente'; // 'attente' = Canon en re, 'epique' = theme final
+  var prochaine = 0, indexNote = 0, boucleLancee = false;
 
-  // Basse du Canon : D A B F# G D G A. Fréquences en Hz.
-  var basse = [146.83, 110.00, 123.47, 185.00, 98.00, 146.83, 98.00, 110.00];
-  // Mélodie du Canon (haute), deux notes par temps de basse.
-  var melo = [739.99, 659.25, 587.33, 554.37, 493.88, 440.00, 493.88, 554.37,
-              587.33, 554.37, 493.88, 440.00, 392.00, 369.99, 392.00, 329.63];
-
-  function jouerNote(freq, t, duree, volume, type) {
+  function jouerNote(freq, t, duree, volume, type, sortie) {
     var o = audio.createOscillator();
     var g = audio.createGain();
     o.type = type || 'sine';
@@ -124,30 +127,156 @@
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(volume, t + 0.03);
     g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
-    o.connect(g); g.connect(audio.destination);
+    o.connect(g); g.connect(sortie || maitre);
     o.start(t); o.stop(t + duree + 0.05);
   }
 
+  // --- Canon en re (attente) ---
+  // Basse : D A B F# G D G A. Frequences en Hz.
+  var basse = [146.83, 110.00, 123.47, 185.00, 98.00, 146.83, 98.00, 110.00];
+  var melo = [739.99, 659.25, 587.33, 554.37, 493.88, 440.00, 493.88, 554.37,
+              587.33, 554.37, 493.88, 440.00, 392.00, 369.99, 392.00, 329.63];
+
+  // --- Theme epique (message) : progression D, A, Bm, G, avec grands accords ---
+  var accords = [
+    [146.83, 220.00, 293.66, 369.99, 587.33], // Re majeur
+    [110.00, 220.00, 277.18, 329.63, 554.37], // La majeur
+    [123.47, 246.94, 293.66, 369.99, 587.33], // Si mineur
+    [98.00, 196.00, 293.66, 392.00, 587.33]   // Sol majeur
+  ];
+  var arpege = [
+    [587.33, 739.99, 880.00, 1174.66],
+    [554.37, 659.25, 880.00, 1108.73],
+    [587.33, 739.99, 987.77, 1174.66],
+    [587.33, 783.99, 987.77, 1174.66]
+  ];
+  var indexAccord = 0;
+
   function planifier() {
-    var temps = 0.9; // durée d'un temps en secondes (plus grand = plus lent)
-    while (prochaine < audio.currentTime + 1.5) {
-      var i = indexNote % 8;
-      jouerNote(basse[i], prochaine, temps * 1.8, 0.12, 'triangle');
-      var m1 = melo[(indexNote * 2) % melo.length];
-      var m2 = melo[(indexNote * 2 + 1) % melo.length];
-      jouerNote(m1, prochaine, temps * 0.9, 0.06, 'sine');
-      jouerNote(m2, prochaine + temps / 2, temps * 0.9, 0.06, 'sine');
-      prochaine += temps;
-      indexNote++;
+    if (!audio) return;
+    if (phase === 'attente') {
+      var temps = 0.9;
+      while (prochaine < audio.currentTime + 1.5 && phase === 'attente') {
+        var i = indexNote % 8;
+        jouerNote(basse[i], prochaine, temps * 1.8, 0.12, 'triangle');
+        var m1 = melo[(indexNote * 2) % melo.length];
+        var m2 = melo[(indexNote * 2 + 1) % melo.length];
+        jouerNote(m1, prochaine, temps * 0.9, 0.06, 'sine');
+        jouerNote(m2, prochaine + temps / 2, temps * 0.9, 0.06, 'sine');
+        prochaine += temps;
+        indexNote++;
+      }
+    } else {
+      var pas = 2.4; // duree d'un accord
+      while (prochaine < audio.currentTime + 2.5) {
+        var a = accords[indexAccord % accords.length];
+        var ar = arpege[indexAccord % arpege.length];
+        var force = Math.min(1, 0.55 + indexAccord * 0.1); // monte en puissance
+        for (var k = 0; k < a.length; k++) {
+          jouerNote(a[k], prochaine, pas * 1.1, 0.07 * force, k < 2 ? 'sawtooth' : 'triangle');
+        }
+        for (var q = 0; q < ar.length; q++) {
+          jouerNote(ar[q], prochaine + q * (pas / 4), pas * 0.6, 0.06 * force, 'sine');
+          jouerNote(ar[q] * 2, prochaine + q * (pas / 4) + pas / 8, pas * 0.4, 0.025 * force, 'sine');
+        }
+        // coup de timbale sur le premier temps
+        timbale(prochaine, 0.5 * force);
+        prochaine += pas;
+        indexAccord++;
+      }
     }
     setTimeout(planifier, 300);
   }
 
-  function lancerMusique() {
-    if (musiqueLancee) return;
-    musiqueLancee = true;
+  function timbale(t, volume) {
+    var o = audio.createOscillator();
+    var g = audio.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.35);
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g); g.connect(maitre);
+    o.start(t); o.stop(t + 0.55);
+  }
+
+  function lancerAudio() {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    maitre = audio.createGain();
+    maitre.gain.value = 0.9;
+    maitre.connect(audio.destination);
     prochaine = audio.currentTime + 0.1;
+    boucleLancee = true;
     planifier();
+  }
+
+  function passerEpique() {
+    if (!audio) return;
+    phase = 'epique';
+    indexAccord = 0;
+    // coupe en douceur le Canon, puis demarre le theme epique avec un grand coup de timbale
+    var t = audio.currentTime;
+    maitre.gain.cancelScheduledValues(t);
+    maitre.gain.setValueAtTime(maitre.gain.value, t);
+    maitre.gain.linearRampToValueAtTime(0.0001, t + 0.4);
+    maitre.gain.linearRampToValueAtTime(0.9, t + 0.9);
+    prochaine = t + 0.5;
+  }
+
+  // --- Bruit de feux d'artifice ---
+  function boum() {
+    if (!audio) return;
+    var t = audio.currentTime;
+    var duree = 0.5;
+    var buffer = audio.createBuffer(1, audio.sampleRate * duree, audio.sampleRate);
+    var data = buffer.getChannelData(0);
+    for (var i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    var src = audio.createBufferSource();
+    src.buffer = buffer;
+    var filtre = audio.createBiquadFilter();
+    filtre.type = 'lowpass';
+    filtre.frequency.setValueAtTime(1200, t);
+    filtre.frequency.exponentialRampToValueAtTime(150, t + duree);
+    var g = audio.createGain();
+    g.gain.setValueAtTime(0.35, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    src.connect(filtre); filtre.connect(g); g.connect(maitre);
+    src.start(t);
+  }
+
+  // ====== FEUX D'ARTIFICE (seulement apres la fin du texte) ======
+  var particules = [], feuxLances = false;
+  function explosion(x, y) {
+    var couleur = 'hsl(' + Math.floor(Math.random() * 360) + ',100%,60%)';
+    for (var i = 0; i < 60; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var v = Math.random() * 4 + 1;
+      particules.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vie: 60, c: couleur });
+    }
+    boum();
+  }
+  function dessinerFeux() {
+    ctxFeux.clearRect(0, 0, canvasFeux.width, canvasFeux.height);
+    for (var i = particules.length - 1; i >= 0; i--) {
+      var p = particules[i];
+      p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.vie--;
+      ctxFeux.globalAlpha = Math.max(0, p.vie / 60);
+      ctxFeux.fillStyle = p.c;
+      ctxFeux.fillRect(p.x, p.y, 3, 3);
+      if (p.vie <= 0) particules.splice(i, 1);
+    }
+    ctxFeux.globalAlpha = 1;
+    requestAnimationFrame(dessinerFeux);
+  }
+  function lancerFeux() {
+    if (feuxLances) return;
+    feuxLances = true;
+    dessinerFeux();
+    explosion(canvasFeux.width * 0.5, canvasFeux.height * 0.3);
+    setInterval(function () {
+      explosion(Math.random() * canvasFeux.width, Math.random() * canvasFeux.height * 0.6);
+    }, 700);
   }
 
   // ====== TEXTE QUI S'ECRIT TOUT SEUL ======
@@ -170,8 +299,13 @@
     if (messageLance) return;
     messageLance = true;
     montrer(elMessage);
+    passerEpique();
     ecrire(elTitre, titreMsg, 90, function () {
-      setTimeout(function () { ecrire(elTexte, texteMsg, 45); }, 600);
+      setTimeout(function () {
+        ecrire(elTexte, texteMsg, 45, function () {
+          setTimeout(lancerFeux, 800);
+        });
+      }, 600);
     });
   }
 
@@ -192,9 +326,7 @@
   // ====== BOUTON D'ENTREE ======
   btnEntrer.addEventListener('click', function () {
     entre = true;
-    audio = new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
-    lancerMusique();
+    lancerAudio();
     if (cible - Date.now() <= 0) {
       lancerMessage();
     } else {
