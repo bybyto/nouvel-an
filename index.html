@@ -3,16 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bientôt minuit...</title>
+<title>Bonne année 2027</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b1026; color: #fff; font-family: Georgia, serif; overflow: hidden; }
   #etoiles { position: absolute; inset: 0; z-index: 0; }
-  #compte { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+  .ecran { position: absolute; inset: 0; z-index: 2; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; box-sizing: border-box; }
+  #accueil { display: flex; }
+  #accueil h1 { font-size: 2.6rem; margin: 0; color: #f5d76e; text-shadow: 0 0 18px rgba(245,215,110,0.6); animation: apparait 2.2s ease-out both, flotte 4s ease-in-out 2.2s infinite; }
+  #accueil .annee { font-size: 6rem; margin: 6px 0 22px; color: #fff; text-shadow: 0 0 28px rgba(245,215,110,0.8); animation: pop 1.6s cubic-bezier(.2,1.4,.4,1) 0.9s both, brille 3s ease-in-out 2.5s infinite; }
+  #accueil p { opacity: 0.85; margin: 0 0 24px; animation: apparait 2s ease-out 1.6s both; }
+  @keyframes apparait { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: scale(1); } }
+  @keyframes flotte { 50% { transform: translateY(-8px); } }
+  @keyframes brille { 50% { text-shadow: 0 0 44px rgba(245,215,110,1); } }
+  button { padding: 14px 26px; font-size: 1.05rem; font-family: inherit; color: #0b1026; background: #f5d76e; border: none; border-radius: 999px; cursor: pointer; animation: apparait 2s ease-out 2.2s both; }
   #compte h1 { font-size: 1.4rem; font-weight: normal; opacity: 0.8; }
   #temps { font-size: 3rem; margin: 10px 0; letter-spacing: 2px; }
-  #sonbtn { margin-top: 18px; padding: 12px 22px; font-size: 1rem; font-family: inherit; color: #0b1026; background: #f5d76e; border: none; border-radius: 999px; cursor: pointer; }
-  #sonbtn.actif { background: transparent; color: #f5d76e; border: 1px solid #f5d76e; cursor: default; }
-  #message { display: none; position: absolute; inset: 0; z-index: 2; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
   #carte { background: rgba(11,16,38,0.82); border: 1px solid #f5d76e; border-radius: 16px; padding: 24px; max-width: 560px; max-height: 90%; overflow-y: auto; line-height: 1.6; text-align: left; }
   #carte h2 { color: #f5d76e; margin-top: 0; min-height: 1.2em; }
   #texte { white-space: pre-wrap; margin: 0; }
@@ -22,14 +28,20 @@
 
 <canvas id="etoiles"></canvas>
 
-<div id="compte">
-  <h1>Il reste avant la nouvelle année...</h1>
-  <div id="temps">--</div>
-  <p>Reviens à minuit.</p>
-  <button id="sonbtn">Appuie pour activer le son</button>
+<div id="accueil" class="ecran">
+  <h1>Bonne année</h1>
+  <div class="annee">2027</div>
+  <p>Une petite surprise t'attend.</p>
+  <button id="entrer">Entrer avec le son 🎵</button>
 </div>
 
-<div id="message">
+<div id="compte" class="ecran">
+  <h1>Il reste avant la nouvelle année...</h1>
+  <div id="temps">--</div>
+  <p>Garde cette page ouverte, le message arrive à minuit.</p>
+</div>
+
+<div id="message" class="ecran">
   <div id="carte">
     <h2 id="titre"></h2>
     <p id="texte"></p>
@@ -49,15 +61,23 @@
     "Je n'ai pas oublié nos promesses, peut-être pas toutes, mais beaucoup. Jouer au basket ensemble un jour, se retrouver pour une promenade, tout ça, je m'en souviens. L'occasion n'est juste pas encore venue. J'aimerais que notre amitié continue, même si on ne se parle pas tous les jours, même si ça ne se passe pas toujours comme on le voudrait. Le plus important, c'est qu'elle reste présente.\n\n" +
     "Bonne année, Anonou. ✨";
 
-  var elTemps = document.getElementById('temps');
+  var elAccueil = document.getElementById('accueil');
   var elCompte = document.getElementById('compte');
   var elMessage = document.getElementById('message');
+  var elTemps = document.getElementById('temps');
   var elTitre = document.getElementById('titre');
   var elTexte = document.getElementById('texte');
-  var btnSon = document.getElementById('sonbtn');
+  var btnEntrer = document.getElementById('entrer');
   var canvas = document.getElementById('etoiles');
   var ctx = canvas.getContext('2d');
-  var enCours = false;
+  var entre = false, messageLance = false, ticTimer = null;
+
+  function montrer(el) {
+    elAccueil.style.display = 'none';
+    elCompte.style.display = 'none';
+    elMessage.style.display = 'none';
+    el.style.display = 'flex';
+  }
 
   // ====== ETOILES QUI SCINTILLENT ======
   var etoiles = [];
@@ -88,7 +108,7 @@
   dessinerEtoiles();
 
   // ====== MUSIQUE : CANON EN RE (joué dans la page) ======
-  var audio = null, sonActif = false, musiqueLancee = false, prochaine = 0, indexNote = 0;
+  var audio = null, musiqueLancee = false, prochaine = 0, indexNote = 0;
 
   // Basse du Canon : D A B F# G D G A. Fréquences en Hz.
   var basse = [146.83, 110.00, 123.47, 185.00, 98.00, 146.83, 98.00, 110.00];
@@ -109,7 +129,6 @@
   }
 
   function planifier() {
-    if (!sonActif) return;
     var temps = 0.9; // durée d'un temps en secondes (plus grand = plus lent)
     while (prochaine < audio.currentTime + 1.5) {
       var i = indexNote % 8;
@@ -125,20 +144,11 @@
   }
 
   function lancerMusique() {
-    if (!audio || musiqueLancee) return;
+    if (musiqueLancee) return;
     musiqueLancee = true;
     prochaine = audio.currentTime + 0.1;
     planifier();
   }
-
-  btnSon.addEventListener('click', function () {
-    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === 'suspended') audio.resume();
-    sonActif = true;
-    btnSon.textContent = 'Son activé ✓';
-    btnSon.className = 'actif';
-    if (enCours) lancerMusique();
-  });
 
   // ====== TEXTE QUI S'ECRIT TOUT SEUL ======
   function ecrire(el, texte, vitesse, fini) {
@@ -156,12 +166,10 @@
     })();
   }
 
-  function minuit() {
-    if (enCours) return;
-    enCours = true;
-    elCompte.style.display = 'none';
-    elMessage.style.display = 'flex';
-    if (sonActif) lancerMusique();
+  function lancerMessage() {
+    if (messageLance) return;
+    messageLance = true;
+    montrer(elMessage);
     ecrire(elTitre, titreMsg, 90, function () {
       setTimeout(function () { ecrire(elTexte, texteMsg, 45); }, 600);
     });
@@ -170,8 +178,9 @@
   // ====== DECOMPTE ======
   function deux(n) { return n < 10 ? '0' + n : '' + n; }
   function tic() {
+    if (!entre) return;
     var reste = cible - Date.now();
-    if (reste <= 0) { minuit(); return; }
+    if (reste <= 0) { clearInterval(ticTimer); lancerMessage(); return; }
     var s = Math.floor(reste / 1000);
     var j = Math.floor(s / 86400);
     var h = Math.floor((s % 86400) / 3600);
@@ -179,8 +188,21 @@
     var sec = s % 60;
     elTemps.textContent = (j > 0 ? j + ' j ' : '') + deux(h) + ' : ' + deux(m) + ' : ' + deux(sec);
   }
-  tic();
-  setInterval(tic, 1000);
+
+  // ====== BOUTON D'ENTREE ======
+  btnEntrer.addEventListener('click', function () {
+    entre = true;
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    lancerMusique();
+    if (cible - Date.now() <= 0) {
+      lancerMessage();
+    } else {
+      montrer(elCompte);
+      tic();
+      ticTimer = setInterval(tic, 1000);
+    }
+  });
 </script>
 </body>
 </html>
